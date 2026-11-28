@@ -22,31 +22,126 @@ var env: Environment
 var sky_mat: ShaderMaterial
 var moon: DirectionalLight3D
 var player_spawn := Vector3(0.0, 0.15, 32.0)
+var player_yaw := 0.0
 var reflection_probes: Array[ReflectionProbe] = []
 var lamp_lights: Array[Light3D] = []
 var quality_level: int = 2
 
-func build(parent: Node3D, quality: int = 2) -> Dictionary:
+# ---- 多地图 / 主题 ----
+var map_id := "city"
+var theme: Dictionary = {}
+var map_name := "霓虹雨夜"
+var map_name_en := "NEON RAIN"
+var menu_cam_pos := Vector3(20, 5.6, 24)
+var menu_cam_target := Vector3(0, 7.0, 0)
+var ambience: Array = ["amb_rain", "amb_city"]
+var music_id := "music_loop"
+
+func _map_theme(id: String) -> Dictionary:
+	var t := {
+		"name": "霓虹雨夜", "name_en": "NEON RAIN",
+		"zenith": Color(0.045, 0.058, 0.1), "horizon": Color(0.17, 0.14, 0.2),
+		"glow1": Color(1.0, 0.28, 0.42), "glow2": Color(0.18, 0.75, 1.0),
+		"cloud_dark": Color(0.03, 0.04, 0.062), "cloud_lit": Color(0.28, 0.25, 0.34),
+		"ambient_color": Color(0.32, 0.42, 0.62), "ambient_energy": 0.43,
+		"fog_color": Color(0.25, 0.31, 0.46), "fog_energy": 1.5, "fog_density": 0.021,
+		"moon_color": Color(0.58, 0.7, 1.0), "moon_energy": 0.46, "moon_rot": Vector3(-52, 138, 0),
+		"rim_color": Color(1.0, 0.34, 0.5), "rim_energy": 0.08,
+		"exposure": 1.12, "glow_intensity": 0.92,
+		"ground_tint": Color(0.82, 0.86, 0.95), "wetness": 1.0,
+		"rain_scale": 1.0, "rain_color": Color(0.55, 0.68, 0.85, 0.55),
+		"menu_pos": Vector3(20, 5.6, 24), "menu_target": Vector3(0, 7.0, 0), "minimap_size": 180.0,
+		"ambience": ["amb_rain", "amb_city"], "music": "music_loop",
+	}
+	match id:
+		"campus":
+			t.merge({
+				"name": "雨夜校园", "name_en": "RAIN CAMPUS",
+				"zenith": Color(0.025, 0.045, 0.075), "horizon": Color(0.1, 0.13, 0.16),
+				"glow1": Color(1.0, 0.55, 0.22), "glow2": Color(0.22, 0.75, 0.85),
+				"cloud_dark": Color(0.025, 0.035, 0.055), "cloud_lit": Color(0.18, 0.2, 0.24),
+				"ambient_color": Color(0.3, 0.4, 0.5), "ambient_energy": 0.38,
+				"fog_color": Color(0.2, 0.26, 0.31), "fog_energy": 1.3, "fog_density": 0.016,
+				"moon_color": Color(0.55, 0.68, 0.95), "moon_energy": 0.34, "moon_rot": Vector3(-46, 132, 0),
+				"rim_color": Color(1.0, 0.55, 0.28), "rim_energy": 0.06,
+				"exposure": 1.15, "glow_intensity": 0.8,
+				"ground_tint": Color(0.72, 0.76, 0.74), "wetness": 0.8,
+				"rain_scale": 0.55, "rain_color": Color(0.55, 0.7, 0.85, 0.42),
+				"menu_pos": Vector3(-18, 6.5, 34), "menu_target": Vector3(0, 4.0, -4), "minimap_size": 160.0,
+			}, true)
+		"hospital":
+			t.merge({
+				"name": "隔离病院", "name_en": "QUARANTINE WARD",
+				"zenith": Color(0.02, 0.035, 0.055), "horizon": Color(0.08, 0.11, 0.14),
+				"glow1": Color(0.3, 0.85, 1.0), "glow2": Color(1.0, 0.15, 0.15),
+				"cloud_dark": Color(0.02, 0.03, 0.045), "cloud_lit": Color(0.16, 0.19, 0.22),
+				"ambient_color": Color(0.32, 0.42, 0.5), "ambient_energy": 0.42,
+				"fog_color": Color(0.22, 0.28, 0.34), "fog_energy": 1.4, "fog_density": 0.022,
+				"moon_color": Color(0.6, 0.72, 0.95), "moon_energy": 0.3, "moon_rot": Vector3(-56, 148, 0),
+				"rim_color": Color(0.2, 0.8, 1.0), "rim_energy": 0.07,
+				"exposure": 1.2, "glow_intensity": 0.9,
+				"ground_tint": Color(0.78, 0.83, 0.86), "wetness": 0.9,
+				"rain_scale": 0.75, "rain_color": Color(0.6, 0.75, 0.9, 0.48),
+				"menu_pos": Vector3(24, 7.0, 36), "menu_target": Vector3(0, 8.0, 0), "minimap_size": 150.0,
+			}, true)
+		"port":
+			t.merge({
+				"name": "雾港集装箱码头", "name_en": "FOG HARBOR",
+				"zenith": Color(0.04, 0.06, 0.09), "horizon": Color(0.16, 0.19, 0.22),
+				"glow1": Color(1.0, 0.45, 0.15), "glow2": Color(0.2, 0.65, 0.9),
+				"cloud_dark": Color(0.035, 0.045, 0.06), "cloud_lit": Color(0.2, 0.22, 0.25),
+				"ambient_color": Color(0.34, 0.4, 0.46), "ambient_energy": 0.9,
+				"fog_color": Color(0.26, 0.31, 0.35), "fog_energy": 1.3, "fog_density": 0.018,
+				"moon_color": Color(0.55, 0.65, 0.85), "moon_energy": 0.72, "moon_rot": Vector3(-40, 120, 0),
+				"rim_color": Color(1.0, 0.5, 0.2), "rim_energy": 0.12,
+				"exposure": 1.24, "glow_intensity": 0.9,
+				"ground_tint": Color(0.68, 0.72, 0.72), "wetness": 0.85,
+				"rain_scale": 0.85, "rain_color": Color(0.6, 0.7, 0.85, 0.5),
+				"menu_pos": Vector3(26, 9.0, 38), "menu_target": Vector3(0, 8.0, -4), "minimap_size": 176.0,
+			}, true)
+	return t
+
+func build(parent: Node3D, quality: int = 2, p_map_id: String = "city") -> Dictionary:
 	quality_level = quality
+	map_id = p_map_id
+	theme = _map_theme(map_id)
+	map_name = String(theme.get("name", map_name))
+	map_name_en = String(theme.get("name_en", map_name_en))
+	menu_cam_pos = theme.get("menu_pos", menu_cam_pos)
+	menu_cam_target = theme.get("menu_target", menu_cam_target)
+	ambience = theme.get("ambience", ambience)
+	music_id = String(theme.get("music", music_id))
+
 	root = Node3D.new()
-	root.name = "District09"
+	root.name = "Map_" + map_id
 	parent.add_child(root)
 	mats = MatLib.new()
 	rng.seed = 20261125
 	kit = PropKit.new(root, mats, rng)
 	kit.obstacles = obstacles
 
-	_build_environment()
-	_build_ground()
+	_build_environment(theme)
+	_build_ground(theme)
 	_build_bounds()
-	_build_plaza()
-	_build_north_market()
-	_build_east_station()
-	_build_south_docks()
-	_build_west_strip()
-	_build_corner_blocks()
-	_build_skyline()
-	_build_rain()
+	match map_id:
+		"city":
+			_build_plaza()
+			_build_north_market()
+			_build_east_station()
+			_build_south_docks()
+			_build_west_strip()
+			_build_corner_blocks()
+			_build_skyline()
+		_:
+			var path := "res://scripts/world/maps/%s.gd" % map_id
+			if ResourceLoader.exists(path):
+				var scr = load(path)
+				if scr != null:
+					scr.call("build", self)
+			else:
+				push_error("Unknown map: " + map_id)
+	_build_rain(theme)
+
 	var skip: Array = []
 	for s in spin_nodes:
 		if s.has("node"):
@@ -70,37 +165,52 @@ func build(parent: Node3D, quality: int = 2) -> Dictionary:
 		"spawn_points": spawn_points,
 		"pickups_spots": pickups_spots,
 		"player_spawn": player_spawn,
+		"player_yaw": player_yaw,
 		"rain": rain,
 		"splash": splash,
 		"spin_nodes": spin_nodes,
 		"reflection_probes": reflection_probes,
 		"lights": lights,
 		"mats": mats,
+		"map_id": map_id,
+		"map_name": map_name,
+		"map_name_en": map_name_en,
+		"minimap_size": float(theme.get("minimap_size", 180.0)),
+		"menu_cam_pos": menu_cam_pos,
+		"menu_cam_target": menu_cam_target,
+		"ambience": ambience,
+		"music": music_id,
 	}
 
 # ------------------------------------------------------------------ 环境
 
-func _build_environment() -> void:
+func _build_environment(t: Dictionary) -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	sky_mat = mats.sky_material()
+	sky_mat.set_shader_parameter("zenith_color", t.get("zenith", Color(0.045, 0.058, 0.1)))
+	sky_mat.set_shader_parameter("horizon_color", t.get("horizon", Color(0.17, 0.14, 0.2)))
+	sky_mat.set_shader_parameter("city_glow", t.get("glow1", Color(1.0, 0.28, 0.42)))
+	sky_mat.set_shader_parameter("city_glow2", t.get("glow2", Color(0.18, 0.75, 1.0)))
+	sky_mat.set_shader_parameter("cloud_dark", t.get("cloud_dark", Color(0.03, 0.04, 0.062)))
+	sky_mat.set_shader_parameter("cloud_lit", t.get("cloud_lit", Color(0.28, 0.25, 0.34)))
 	sky.sky_material = sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	sky.process_mode = Sky.PROCESS_MODE_REALTIME
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 0.85
-	env.ambient_light_color = Color(0.32, 0.42, 0.62)
-	env.ambient_light_energy = 0.43
+	env.ambient_light_color = t.get("ambient_color", Color(0.32, 0.42, 0.62))
+	env.ambient_light_energy = float(t.get("ambient_energy", 0.43))
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.12
+	env.tonemap_exposure = float(t.get("exposure", 1.12))
 	env.tonemap_white = 6.0
 
 	env.glow_enabled = true
-	env.glow_intensity = 0.92
+	env.glow_intensity = float(t.get("glow_intensity", 0.92))
 	env.glow_strength = 0.95
 	env.glow_bloom = 0.1
 	env.glow_hdr_threshold = 1.08
@@ -129,9 +239,9 @@ func _build_environment() -> void:
 	env.ssr_depth_tolerance = 0.25
 
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.25, 0.31, 0.46)
-	env.fog_light_energy = 1.5
-	env.fog_density = 0.021
+	env.fog_light_color = t.get("fog_color", Color(0.25, 0.31, 0.46))
+	env.fog_light_energy = float(t.get("fog_energy", 1.5))
+	env.fog_density = float(t.get("fog_density", 0.021))
 	env.fog_aerial_perspective = 1.0
 	env.fog_sky_affect = 0.45
 	env.set("fog_height", 2.0)
@@ -163,9 +273,9 @@ func _build_environment() -> void:
 	root.add_child(world_env)
 
 	moon = DirectionalLight3D.new()
-	moon.rotation_degrees = Vector3(-52.0, 138.0, 0.0)
-	moon.light_color = Color(0.58, 0.7, 1.0)
-	moon.light_energy = 0.46
+	moon.rotation_degrees = t.get("moon_rot", Vector3(-52.0, 138.0, 0.0))
+	moon.light_color = t.get("moon_color", Color(0.58, 0.7, 1.0))
+	moon.light_energy = float(t.get("moon_energy", 0.46))
 	moon.light_specular = 0.6
 	moon.shadow_enabled = true
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
@@ -181,18 +291,19 @@ func _build_environment() -> void:
 
 	var rim := DirectionalLight3D.new()
 	rim.rotation_degrees = Vector3(-18.0, -42.0, 0.0)
-	rim.light_color = Color(1.0, 0.34, 0.5)
-	rim.light_energy = 0.08
+	rim.light_color = t.get("rim_color", Color(1.0, 0.34, 0.5))
+	rim.light_energy = float(t.get("rim_energy", 0.08))
 	rim.light_specular = 0.4
 	rim.shadow_enabled = false
 	root.add_child(rim)
 
-	# 广场与几个街区的反射探针，弥补 SSR 屏幕外信息
-	for cfg in [
+	# 反射探针：城市用三处，其余地图用中心大探针即可（地图脚本可追加）
+	var probe_cfgs: Array = t.get("probes", [
 		{"pos": Vector3(0, 8, 0), "size": Vector3(88, 26, 88)},
 		{"pos": Vector3(0, 7, -72), "size": Vector3(60, 22, 52)},
 		{"pos": Vector3(0, 7, 74), "size": Vector3(80, 22, 50)},
-	]:
+	])
+	for cfg in probe_cfgs:
 		var p := ReflectionProbe.new()
 		p.position = cfg["pos"]
 		p.size = cfg["size"]
@@ -209,58 +320,59 @@ func apply_quality(q: int) -> void:
 	quality_level = q
 	if env == null:
 		return
+	var f := float(theme.get("fog_density", 0.021))
+	var rs := float(theme.get("rain_scale", 1.0))
 	match q:
 		0:
 			env.ssao_enabled = false
 			env.ssr_enabled = false
 			env.volumetric_fog_enabled = false
-			env.fog_density = 0.008
+			env.fog_density = f * 0.65
 			env.sdfgi_enabled = false
 			if rain:
-				rain.amount = 3500
+				rain.amount = int(3500.0 * rs)
 		1:
 			env.ssao_enabled = true
-			env.ssao_intensity = 1.6
-			env.ssr_enabled = true
-			env.ssr_max_steps = 24
+			env.ssao_intensity = 1.3
+			env.ssr_enabled = false
 			env.volumetric_fog_enabled = false
-			env.fog_density = 0.010
+			env.fog_density = f * 0.85
 			if rain:
-				rain.amount = 6000
+				rain.amount = int(6000.0 * rs)
 		2:
+			env.ssao_enabled = true
+			env.ssao_intensity = 1.7
+			env.ssr_enabled = true
+			env.ssr_max_steps = 20
+			env.volumetric_fog_enabled = false
+			env.fog_density = f
+			if rain:
+				rain.amount = int(7500.0 * rs)
+		3:
 			env.ssao_enabled = true
 			env.ssao_intensity = 2.2
 			env.ssr_enabled = true
-			env.ssr_max_steps = 48
-			env.volumetric_fog_enabled = false
-			env.fog_density = 0.011
-			if rain:
-				rain.amount = 12000
-		3:
-			env.ssao_enabled = true
-			env.ssao_intensity = 2.4
-			env.ssr_enabled = true
-			env.ssr_max_steps = 72
+			env.ssr_max_steps = 64
 			env.volumetric_fog_enabled = true
-			env.fog_density = 0.013
-			env.sdfgi_enabled = false
+			env.fog_density = f * 1.1
 			if rain:
-				rain.amount = 14000
+				rain.amount = int(14000.0 * rs)
 	if moon:
-		moon.directional_shadow_max_distance = 90.0 if q <= 1 else 120.0
+		moon.directional_shadow_max_distance = 55.0 if q == 0 else 70.0 if q == 1 else 85.0
+		moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if q <= 1 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	for p in reflection_probes:
 		p.update_mode = ReflectionProbe.UPDATE_ONCE if q < 3 else ReflectionProbe.UPDATE_ALWAYS
 
 # ------------------------------------------------------------------ 地面
 
-func _build_ground() -> void:
+func _build_ground(t: Dictionary) -> void:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(GROUND_SIZE, GROUND_SIZE)
 	pm.subdivide_width = 0
 	pm.subdivide_depth = 0
 	mi.mesh = pm
-	mi.material_override = mats.ground_material()
+	mi.material_override = mats.ground_material(t.get("ground_tint", Color(0.82, 0.86, 0.95)), float(t.get("wetness", 1.0)))
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
 
@@ -305,7 +417,8 @@ func _build_bounds() -> void:
 		body.collision_mask = 0
 		var cs := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
-		bs.size = Vector3(2.0, 40.0, BOUND * 2.0 + 4.0) if s < 2 else Vector3(BOUND * 2.0 + 4.0, 40.0, 2.0)
+		# 南北墙沿 X 展开，东西墙沿 Z 展开（此前尺寸写反，导致四面墙横穿地图中心）
+		bs.size = Vector3(BOUND * 2.0 + 4.0, 40.0, 2.0) if s < 2 else Vector3(2.0, 40.0, BOUND * 2.0 + 4.0)
 		cs.shape = bs
 		body.add_child(cs)
 		body.position = Vector3(0, 20, -BOUND - 1) if s == 0 else Vector3(0, 20, BOUND + 1) if s == 1 else Vector3(-BOUND - 1, 20, 0) if s == 2 else Vector3(BOUND + 1, 20, 0)
@@ -327,6 +440,14 @@ func _facade_style(style: String) -> Dictionary:
 			return {"wall": Color(0.105, 0.13, 0.155), "lit": 0.33, "cell": Vector2(1.6, 2.4), "energy": 1.7}
 		"market":
 			return {"wall": Color(0.12, 0.10, 0.09), "lit": 0.29, "cell": Vector2(1.7, 2.3), "energy": 1.5}
+		"campus":
+			return {"wall": Color(0.16, 0.14, 0.12), "lit": 0.24, "cell": Vector2(2.0, 2.8), "energy": 1.5}
+		"hospital":
+			return {"wall": Color(0.22, 0.24, 0.26), "lit": 0.45, "cell": Vector2(2.2, 3.0), "energy": 2.0}
+		"port":
+			return {"wall": Color(0.10, 0.11, 0.12), "lit": 0.07, "cell": Vector2(4.0, 4.2), "energy": 1.2}
+		"warehouse":
+			return {"wall": Color(0.09, 0.10, 0.11), "lit": 0.05, "cell": Vector2(6.0, 5.0), "energy": 1.0}
 	return {"wall": Color(0.11, 0.12, 0.14), "lit": 0.3, "cell": Vector2(2.6, 3.2), "energy": 2.2}
 
 func add_building(rect: Rect2, h: float, style: String = "tower", seed: float = 1.0,
@@ -1153,14 +1274,14 @@ func _build_airship() -> void:
 
 # ------------------------------------------------------------------ 雨
 
-func _build_rain() -> void:
+func _build_rain(t: Dictionary) -> void:
 	var rain_mat := mats.rain_material()
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.018, 0.7)
 	quad.material = rain_mat
 	rain = GPUParticles3D.new()
 	rain.name = "Rain"
-	rain.amount = 12000
+	rain.amount = int(6500.0 * float(t.get("rain_scale", 1.0)))
 	rain.lifetime = 1.8
 	rain.preprocess = 1.2
 	rain.local_coords = false
@@ -1177,7 +1298,7 @@ func _build_rain() -> void:
 	pm.gravity = Vector3(0, -9.0, 0)
 	pm.scale_min = 0.7
 	pm.scale_max = 1.5
-	pm.color = Color(0.55, 0.68, 0.85, 0.55)
+	pm.color = t.get("rain_color", Color(0.55, 0.68, 0.85, 0.55))
 	pm.lifetime_randomness = 0.35
 	pm.turbulence_enabled = true
 	pm.turbulence_noise_strength = 0.3
@@ -1191,7 +1312,7 @@ func _build_rain() -> void:
 	splash_quad.material = mats.glow_material(Color(0.55, 0.75, 1.0), 1.0)
 	splash = GPUParticles3D.new()
 	splash.name = "Splash"
-	splash.amount = 700
+	splash.amount = int(700.0 * clampf(float(t.get("rain_scale", 1.0)), 0.3, 1.0))
 	splash.lifetime = 0.35
 	splash.preprocess = 0.3
 	splash.local_coords = false

@@ -21,6 +21,7 @@ var _run_time := 0.0
 var _lightning_t := 9.0
 var _flash := 0.0
 var _death_pending := false
+var _resume_to_upgrade := false
 var _shot_path := ""
 var _shot_state := "menu"
 var _shot_delay := 1.2
@@ -28,10 +29,15 @@ var _autotest := false
 var _autotest_full := false
 var _autotest_weapon := false
 var _autotest_boss := false
+var _autotest_walkmap := false
+var _force_map := ""
+var _built_map := ""
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 	_parse_args()
+	if GameState.map_id not in ["city", "campus", "hospital", "port"]:
+		GameState.map_id = "city"
 	post = PostFX.new()
 	post.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(post)
@@ -47,7 +53,12 @@ func _ready() -> void:
 	world_builder = WorldBuilder.new()
 	menu.set_boot(0.35, "构筑旧城第九街区…")
 	await get_tree().process_frame
-	world = world_builder.build(self, GameState.quality)
+	var boot_map := GameState.map_id
+	if _force_map != "":
+		boot_map = _force_map
+		GameState.map_id = boot_map
+	world = world_builder.build(self, GameState.quality, boot_map)
+	_built_map = boot_map
 	mats = world["mats"]
 	menu.set_boot(0.62, "部署清道夫外骨骼…")
 	await get_tree().process_frame
@@ -77,8 +88,8 @@ func _ready() -> void:
 	menu_cam.near = 0.08
 	menu_cam.far = 450.0
 	add_child(menu_cam)
-	menu_cam.global_position = Vector3(20, 5.6, 24)
-	menu_cam.look_at(Vector3(0, 7.0, 0), Vector3.UP)
+	menu_cam.global_position = world.get("menu_cam_pos", Vector3(20, 5.6, 24))
+	menu_cam.look_at(world.get("menu_cam_target", Vector3(0, 7.0, 0)), Vector3.UP)
 	menu_cam.make_current()
 
 	hud_layer = CanvasLayer.new()
@@ -95,8 +106,9 @@ func _ready() -> void:
 	_apply_quality(GameState.quality)
 	menu.set_boot(0.86, "校准雨幕与霓虹反射…")
 	await get_tree().process_frame
-	Audio.ambience("amb_rain", "amb_city")
-	Audio.music("music_loop", 0.55)
+	var amb: Array = world.get("ambience", ["amb_rain", "amb_city"])
+	Audio.ambience(String(amb[0]), String(amb[1]))
+	Audio.music(String(world.get("music", "music_loop")), 0.55)
 	menu.set_boot(1.0, "就绪")
 	await get_tree().create_timer(0.35).timeout
 	menu.hide_boot()
@@ -134,6 +146,8 @@ func _parse_args() -> void:
 			_autotest_boss = true
 		elif a.begins_with("--quality="):
 			GameState.quality = clampi(int(a.substr(10)), 0, 3)
+		elif a.begins_with("--map="):
+			_force_map = a.substr(6)
 
 func _connect_signals() -> void:
 	menu.start_game.connect(_start_run)
@@ -143,6 +157,7 @@ func _connect_signals() -> void:
 	menu.quit_app.connect(func() -> void: get_tree().quit())
 	menu.quality_changed.connect(_apply_quality)
 	menu.upgrade_chosen.connect(_on_upgrade_chosen)
+	menu.pause_requested.connect(_pause_from_upgrade)
 	menu.continue_endless.connect(_on_endless)
 	player.died.connect(_on_player_died)
 	player.damaged.connect(_on_player_damaged)
@@ -153,13 +168,18 @@ func _connect_signals() -> void:
 # ------------------------------------------------------------------ 状态
 
 func _start_run() -> void:
+	if GameState.map_id != _built_map:
+		await _ensure_map(GameState.map_id)
 	Engine.time_scale = 1.0
 	get_tree().paused = false
 	GameState.reset_run()
 	_run_time = 0.0
 	_death_pending = false
+	_resume_to_upgrade = false
 	player.reset_perks()
 	player.reset(world["player_spawn"])
+	player.yaw = float(world.get("player_yaw", 0.0))
+	player.head.rotation = Vector3(0, player.yaw, 0)
 	player.visible = true
 	player.active = true
 	player.cam.make_current()
@@ -172,11 +192,51 @@ func _start_run() -> void:
 	director.start()
 	for p in get_tree().get_nodes_in_group("projectiles"):
 		p.queue_free()
-	Audio.music("music_loop", 0.8)
-	Audio.ambience("amb_rain", "amb_city")
+	var amb: Array = world.get("ambience", ["amb_rain", "amb_city"])
+	Audio.ambience(String(amb[0]), String(amb[1]))
+	Audio.music(String(world.get("music", "music_loop")), 0.8)
 	post.damage = 0.0
 	post.low_hp = 0.0
 	post.droplet_amount = 1.0
+
+func _ensure_map(id: String) -> void:
+	if id == _built_map:
+		return
+	menu.show_loading("正在构筑作战区域…")
+	await get_tree().process_frame
+	player.active = false
+	player.visible = false
+	director.reset()
+	if fx != null:
+		fx.queue_free()
+		fx = null
+	var old_root: Node3D = world.get("root") if world else null
+	if old_root != null and is_instance_valid(old_root):
+		old_root.queue_free()
+	await get_tree().process_frame
+
+	world_builder = WorldBuilder.new()
+	world = world_builder.build(self, GameState.quality, id)
+	mats = world["mats"]
+	_built_map = id
+
+	fx = FX.new()
+	fx.name = "FX"
+	add_child(fx)
+	fx.setup(mats, player.cam, world["root"], player)
+	player.fx = fx
+	fx.add_to_group("fx")
+	director.setup(player, fx, self, world, mats)
+	hud.rebind_world(world, mats)
+
+	menu_cam.global_position = world.get("menu_cam_pos", Vector3(20, 5.6, 24))
+	menu_cam.look_at(world.get("menu_cam_target", Vector3(0, 7.0, 0)), Vector3.UP)
+	player.global_position = world.get("player_spawn", Vector3(0, 0.2, 0))
+	player.yaw = float(world.get("player_yaw", 0.0))
+	player.head.rotation = Vector3(0, player.yaw, 0)
+	_apply_quality(GameState.quality)
+	GameState.save_settings()
+	menu.hide_loading()
 
 func _restart() -> void:
 	if state == State.PAUSED or state == State.DEAD or state == State.VICTORY:
@@ -186,15 +246,29 @@ func _restart() -> void:
 func _resume() -> void:
 	if state != State.PAUSED:
 		return
+	# 从升级界面按 ESC 打开的暂停：继续后回到三选一，而不是直接开打
+	if _resume_to_upgrade:
+		_resume_to_upgrade = false
+		state = State.UPGRADE
+		menu.show_only("upgrade")
+		return
 	get_tree().paused = false
 	state = State.PLAYING
 	menu.hide_all()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	player.active = true
 
+func _pause_from_upgrade() -> void:
+	if state != State.UPGRADE:
+		return
+	_resume_to_upgrade = true
+	state = State.PAUSED
+	menu.show_pause()
+
 func _pause() -> void:
 	if state != State.PLAYING:
 		return
+	_resume_to_upgrade = false
 	state = State.PAUSED
 	player.active = false
 	get_tree().paused = true
@@ -204,6 +278,7 @@ func _pause() -> void:
 func _to_menu() -> void:
 	get_tree().paused = false
 	Engine.time_scale = 1.0
+	_resume_to_upgrade = false
 	state = State.MENU
 	player.active = false
 	player.visible = false
@@ -215,7 +290,9 @@ func _to_menu() -> void:
 	hud.visible = false
 	menu.show_main()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	Audio.music("music_loop", 0.55)
+	var amb: Array = world.get("ambience", ["amb_rain", "amb_city"])
+	Audio.ambience(String(amb[0]), String(amb[1]))
+	Audio.music(String(world.get("music", "music_loop")), 0.55)
 	GameState.reset_run()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -329,10 +406,15 @@ func _on_boss_spawned(_b: Boss) -> void:
 func _process(delta: float) -> void:
 	if state == State.MENU:
 		_menu_t += delta
-		var t := _menu_t * 0.055
-		var target := Vector3(sin(t) * 27.0, 5.4 + sin(_menu_t * 0.17) * 0.5, cos(t) * 27.0 + 5.0)
-		menu_cam.global_position = menu_cam.global_position.lerp(target, clampf(delta * 0.6, 0, 1))
-		menu_cam.look_at(Vector3(sin(t * 0.5) * 3.0, 7.2, -2.0), Vector3.UP)
+		# 围绕每张地图自己的机位做轻微漂移，而不是固定绕城市中心转
+		var base: Vector3 = world.get("menu_cam_pos", Vector3(20, 5.6, 24))
+		var look: Vector3 = world.get("menu_cam_target", Vector3(0, 7.0, 0))
+		var rel := base - look
+		var radius := Vector2(rel.x, rel.z).length()
+		var ang := atan2(rel.z, rel.x) + sin(_menu_t * 0.07) * 0.035
+		var drift := look + Vector3(cos(ang) * radius, rel.y + sin(_menu_t * 0.17) * 0.25, sin(ang) * radius)
+		menu_cam.global_position = menu_cam.global_position.lerp(drift, clampf(delta * 1.5, 0, 1))
+		menu_cam.look_at(look, Vector3.UP)
 		world_builder.update_rain(menu_cam.global_position)
 		_animate_world(delta)
 	elif state == State.PLAYING:
@@ -421,8 +503,8 @@ func _run_shot() -> void:
 		await get_tree().create_timer(_shot_delay).timeout
 	elif _shot_state == "game" or _shot_state == "boss":
 		_start_run()
-		player.global_position = Vector3(0, 0.2, 30)
-		player.yaw = 0.0
+		player.global_position = world.get("player_spawn", Vector3(0, 0.2, 30))
+		player.yaw = float(world.get("player_yaw", 0.0))
 		player.pitch = -0.03
 		player.head.rotation = Vector3(player.pitch, player.yaw, 0)
 		player.weapon.switch_to(0, true)
@@ -440,6 +522,13 @@ func _run_shot() -> void:
 		await get_tree().create_timer(_shot_delay).timeout
 		player._process(0.016)
 		director._process(0.016)
+	elif _shot_state == "mapselect":
+		menu.show_map_select()
+		await get_tree().create_timer(_shot_delay).timeout
+	elif _shot_state == "mapview":
+		menu.hide_all()
+		hud.visible = false
+		await get_tree().create_timer(_shot_delay).timeout
 	elif _shot_state == "menu":
 		menu.show_main()
 		await get_tree().create_timer(_shot_delay).timeout

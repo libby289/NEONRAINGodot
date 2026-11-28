@@ -62,6 +62,10 @@ func bind(p_player: Player, p_director: Director, p_world: Dictionary, p_mats: M
 	director.boss_spawned.connect(_on_boss)
 	director.enemy_killed.connect(_on_enemy_killed)
 
+func rebind_world(p_world: Dictionary, p_mats: MatLib) -> void:
+	world = p_world
+	mat_lib = p_mats
+
 func _process(delta: float) -> void:
 	_time += delta
 	_fps = lerpf(_fps, Engine.get_frames_per_second(), 0.05)
@@ -190,7 +194,7 @@ func _draw_objective(w: float, h: float) -> void:
 	var x := 38.0
 	var y := 34.0
 	draw_line(Vector2(x, y - 6), Vector2(x, y + 84), Color(0.3, 0.9, 1.0, 0.8), 2.0)
-	_text(Vector2(x + 12, y + 2), "OPERATION // NEON RAIN", 11, Color(0.45, 0.7, 0.8, 0.9), font_mono)
+	_text(Vector2(x + 12, y + 2), "OPERATION // " + String(world.get("map_name_en", "NEON RAIN")), 11, Color(0.45, 0.7, 0.8, 0.9), font_mono)
 	_text(Vector2(x + 12, y + 28), String(st["objective"]), 16, WHITE, font_bold)
 	var wave: int = st["wave"]
 	var mx: int = st["max_wave"]
@@ -226,11 +230,13 @@ func _draw_top_right(w: float, h: float) -> void:
 	draw_rect(Rect2(px - 4, py - 4, s + 8, s + 8), Color(0.25, 0.8, 1.0, 0.3), false, 1.0)
 	draw_rect(Rect2(px, py, s, s), Color(0.015, 0.03, 0.05, 0.85), true)
 	# 道路与广场
-	var world_size := 180.0
+	var world_size := float(world.get("minimap_size", 180.0))
 	var k := s / world_size
-	draw_rect(Rect2(px + 90.0 * k - 12.0 * k, py, 24.0 * k, s), Color(0.05, 0.075, 0.095, 0.9), true)
-	draw_rect(Rect2(px, py + 90.0 * k - 12.0 * k, s, 24.0 * k), Color(0.05, 0.075, 0.095, 0.9), true)
-	draw_rect(Rect2(px + (90.0 - 24.0) * k, py + (90.0 - 24.0) * k, 48.0 * k, 48.0 * k), Color(0.07, 0.1, 0.12, 0.95), true)
+	var half := world_size * 0.5
+	if String(world.get("map_id", "city")) == "city":
+		draw_rect(Rect2(px + half * k - 12.0 * k, py, 24.0 * k, s), Color(0.05, 0.075, 0.095, 0.9), true)
+		draw_rect(Rect2(px, py + half * k - 12.0 * k, s, 24.0 * k), Color(0.05, 0.075, 0.095, 0.9), true)
+		draw_rect(Rect2(px + (half - 24.0) * k, py + (half - 24.0) * k, 48.0 * k, 48.0 * k), Color(0.07, 0.1, 0.12, 0.95), true)
 	for gx in range(1, 6):
 		draw_line(Vector2(px + float(gx) * s / 6.0, py), Vector2(px + float(gx) * s / 6.0, py + s), Color(0.15, 0.3, 0.36, 0.2), 1.0)
 		draw_line(Vector2(px, py + float(gx) * s / 6.0), Vector2(px + s, py + float(gx) * s / 6.0), Color(0.15, 0.3, 0.36, 0.2), 1.0)
@@ -238,18 +244,18 @@ func _draw_top_right(w: float, h: float) -> void:
 	if world.has("buildings"):
 		for b in world["buildings"]:
 			var r: Rect2 = b["rect"]
-			var rr := Rect2(px + (r.position.x + 90.0) * k, py + (r.position.y + 90.0) * k, r.size.x * k, r.size.y * k)
+			var rr := Rect2(px + (r.position.x + half) * k, py + (r.position.y + half) * k, r.size.x * k, r.size.y * k)
 			draw_rect(rr, Color(0.12, 0.18, 0.24, 0.9), true)
 	# 拾取物
 	for p in get_tree().get_nodes_in_group("pickups"):
 		if p is Node3D:
 			var pp: Vector3 = p.global_position
-			draw_circle(Vector2(px + (pp.x + 90.0) * k, py + (pp.z + 90.0) * k), 1.6, Color(0.3, 1.0, 0.6, 0.9))
+			draw_circle(Vector2(px + (pp.x + half) * k, py + (pp.z + half) * k), 1.6, Color(0.3, 1.0, 0.6, 0.9))
 	# 干扰塔
 	var st := director.get_status()
 	if st["jammer"] != null and is_instance_valid(st["jammer"]):
 		var jp: Vector3 = st["jammer"].global_position
-		var mp := Vector2(px + (jp.x + 90.0) * k, py + (jp.z + 90.0) * k)
+		var mp := Vector2(px + (jp.x + half) * k, py + (jp.z + half) * k)
 		draw_rect(Rect2(mp - Vector2(3, 3), Vector2(6, 6)), Color(1.0, 0.3, 0.1, 1.0), true)
 	# 敌人
 	for e in director.enemies:
@@ -259,13 +265,13 @@ func _draw_top_right(w: float, h: float) -> void:
 		var col := Color(1.0, 0.25, 0.25, 0.95)
 		if e.kind == "sniper": col = Color(1.0, 0.55, 0.2, 0.95)
 		elif e.kind == "kamikaze": col = Color(1.0, 0.1, 0.55, 0.95)
-		draw_circle(Vector2(px + (ep.x + 90.0) * k, py + (ep.z + 90.0) * k), 2.4, col)
+		draw_circle(Vector2(px + (ep.x + half) * k, py + (ep.z + half) * k), 2.4, col)
 	if director.boss and is_instance_valid(director.boss):
 		var bp: Vector3 = director.boss.global_position
-		draw_circle(Vector2(px + (bp.x + 90.0) * k, py + (bp.z + 90.0) * k), 5.0, Color(1.0, 0.1, 0.1, 1.0))
+		draw_circle(Vector2(px + (bp.x + half) * k, py + (bp.z + half) * k), 5.0, Color(1.0, 0.1, 0.1, 1.0))
 	# 玩家
 	var pl: Vector3 = player.global_position
-	var pp2 := Vector2(px + (pl.x + 90.0) * k, py + (pl.z + 90.0) * k)
+	var pp2 := Vector2(px + (pl.x + half) * k, py + (pl.z + half) * k)
 	var fwd := Vector2(-sin(player.yaw), -cos(player.yaw))
 	var right := Vector2(cos(player.yaw), -sin(player.yaw))
 	var tri := PackedVector2Array([pp2 + fwd * 6.0, pp2 - fwd * 3.0 + right * 4.0, pp2 - fwd * 3.0 - right * 4.0])

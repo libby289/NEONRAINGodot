@@ -14,6 +14,7 @@ var _tracer_i := 0
 var _decals: Array[Decal] = []
 var _decal_i := 0
 var _flashes: Array[MeshInstance3D] = []
+var _flash_tweens: Array[Tween] = []
 var _flash_i := 0
 var _shells: Array[Dictionary] = []
 var _rings: Array[Dictionary] = []
@@ -92,14 +93,15 @@ func _build_pools() -> void:
 	for i in 4:
 		var mi := MeshInstance3D.new()
 		var qm := QuadMesh.new()
-		qm.size = Vector2(0.5, 0.5)
+		qm.size = Vector2(0.34, 0.34)
 		mi.mesh = qm
-		var m := mats.glow_material(Color(1.0, 0.75, 0.4), 4.0)
+		var m := mats.glow_material(Color(1.0, 0.75, 0.4), 2.2)
 		mi.material_override = m
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visible = false
 		add_child(mi)
 		_flashes.append(mi)
+		_flash_tweens.append(null)
 
 func spark_burst(pos: Vector3, normal: Vector3, color: Color = Color(1.0, 0.75, 0.4), count: int = 18, speed: float = 7.0) -> void:
 	if _sparks.is_empty():
@@ -171,13 +173,27 @@ func tracer(from: Vector3, to: Vector3, color: Color = Color(1.0, 0.75, 0.4), wi
 	tw.tween_callback(mi.hide)
 
 func muzzle_flash(pos: Vector3, dir: Vector3, scale_f: float = 1.0) -> void:
-	var mi := _flashes[_flash_i]
+	var i := _flash_i
 	_flash_i = (_flash_i + 1) % _flashes.size()
+	var mi := _flashes[i]
+	# 同一槽位复用时先掐掉上一次的淡出，避免旧 Tween 把新闪光提前隐藏
+	if _flash_tweens[i] != null and _flash_tweens[i].is_valid():
+		_flash_tweens[i].kill()
 	mi.global_position = pos
-	mi.scale = Vector3.ONE * randf_range(0.7, 1.2) * scale_f
+	mi.scale = Vector3.ONE * randf_range(0.75, 1.05) * scale_f
 	mi.visible = true
 	mi.rotation = Vector3(0, 0, randf() * TAU)
-	light_flash(pos, Color(1.0, 0.72, 0.4), 3.5, 7.0, 0.06)
+	var m := mi.material_override as StandardMaterial3D
+	if m != null:
+		m.albedo_color.a = 1.0
+	var tw := create_tween()
+	if m != null:
+		tw.tween_property(m, "albedo_color:a", 0.0, 0.055)
+	else:
+		tw.tween_interval(0.055)
+	tw.tween_callback(mi.hide)
+	_flash_tweens[i] = tw
+	light_flash(pos, Color(1.0, 0.72, 0.4), 2.2, 6.0, 0.05)
 
 func light_flash(pos: Vector3, color: Color, energy: float, range_m: float, duration: float) -> void:
 	var l := OmniLight3D.new()

@@ -72,7 +72,7 @@ void sky() {
 	// 云层后透出的月亮
 	vec3 moon_dir = normalize(vec3(-0.35, 0.32, -0.88));
 	float md = max(dot(d, moon_dir), 0.0);
-	col += vec3(0.65, 0.75, 1.0) * pow(md, 140.0) * 1.1 * (1.0 - clouds * 0.7);
+	col += vec3(0.65, 0.75, 1.0) * pow(md, 320.0) * 0.55 * (1.0 - clouds * 0.7);
 	col += vec3(0.2, 0.28, 0.45) * pow(md, 12.0) * 0.1;
 	COLOR = col;
 }

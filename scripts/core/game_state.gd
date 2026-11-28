@@ -18,6 +18,7 @@ var master_volume: float = 0.85
 var sfx_volume: float = 1.0
 var music_volume: float = 0.7
 var show_fps: bool = false
+var map_id: String = "city"
 
 # ---- run stats ----
 var score: int = 0
@@ -51,6 +52,9 @@ func load_settings() -> void:
 	sfx_volume = float(cfg.get_value("audio", "sfx", sfx_volume))
 	music_volume = float(cfg.get_value("audio", "music", music_volume))
 	show_fps = bool(cfg.get_value("video", "show_fps", show_fps))
+	map_id = String(cfg.get_value("game", "map_id", map_id)).strip_edges()
+	if map_id == "":
+		map_id = "city"
 	best_wave = int(cfg.get_value("record", "best_wave", best_wave))
 	best_score = int(cfg.get_value("record", "best_score", best_score))
 	deaths = int(cfg.get_value("record", "deaths", deaths))
@@ -64,6 +68,7 @@ func save_settings() -> void:
 	cfg.set_value("video", "render_scale", render_scale)
 	cfg.set_value("video", "fov", fov)
 	cfg.set_value("video", "show_fps", show_fps)
+	cfg.set_value("game", "map_id", map_id)
 	cfg.set_value("input", "sensitivity", mouse_sens)
 	cfg.set_value("input", "invert_y", invert_y)
 	cfg.set_value("audio", "master", master_volume)

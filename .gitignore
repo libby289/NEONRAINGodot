@@ -1,2 +1,34 @@
-build/
+# ============ Godot ============
+# 编辑器缓存与导入产物（引擎可重建）
 .godot/
+
+# 导出产物（本地生成，不随仓库分发）
+build/
+
+# 导出签名凭据，可能包含密钥口令
+export_credentials.cfg
+
+# 文档截图不需要被引擎导入，其 .import 元数据无需入库
+shots/*.import
+
+# README 里截图命令的默认输出，属于临时产物
+shots/test*.png
+
+# ============ Python 工具 ============
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ============ 编辑器 / IDE ============
+.vscode/
+.idea/
+*.code-workspace
+
+# ============ 系统与临时文件 ============
+Thumbs.db
+desktop.ini
+.DS_Store
+*.log
+*.tmp
+*.bak

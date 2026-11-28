@@ -23,8 +23,9 @@ TOOLS = os.path.join(ROOT, "tools")
 os.makedirs(OUT, exist_ok=True)
 os.makedirs(TOOLS, exist_ok=True)
 
-FONT_BOLD = "C:/Windows/Fonts/msyhbd.ttc"
-FONT_REG = "C:/Windows/Fonts/msyh.ttc"
+FONT_DIR = os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts")
+FONT_BOLD = os.path.join(FONT_DIR, "msyhbd.ttc")
+FONT_REG = os.path.join(FONT_DIR, "msyh.ttc")
 
 REPORT = []          # (name, w, h, channels, bytes, mean_rgb, seam)
 ONLY = None          # 过滤器

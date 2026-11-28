@@ -206,17 +206,18 @@ func unshaded(color: Color) -> StandardMaterial3D:
 
 # ---------------------------------------------------------------- shaders
 
-func ground_material() -> ShaderMaterial:
+func ground_material(tint: Color = Color(0.82, 0.86, 0.95), wetness: float = 1.0,
+		tex_scale: float = 0.14) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _sh_ground
 	m.set_shader_parameter("albedo_tex", tex("asphalt_albedo.png"))
 	m.set_shader_parameter("normal_tex", tex("asphalt_normal.png"))
 	m.set_shader_parameter("orm_tex", tex("asphalt_orm.png"))
 	m.set_shader_parameter("puddle_tex", tex("puddle_mask.png"))
-	m.set_shader_parameter("tex_scale", 0.14)
+	m.set_shader_parameter("tex_scale", tex_scale)
 	m.set_shader_parameter("puddle_scale", 0.016)
-	m.set_shader_parameter("tint", Color(0.82, 0.86, 0.95))
-	m.set_shader_parameter("wetness", 1.0)
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("wetness", wetness)
 	return m
 
 func facade(seed: float, wall: Color, lit: float = 0.34, cell: Vector2 = Vector2(2.6, 3.2),

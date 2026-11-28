@@ -4,6 +4,7 @@ extends CanvasLayer
 
 signal start_game
 signal resume_game
+signal pause_requested
 signal restart_game
 signal quit_to_menu
 signal quit_app
@@ -18,6 +19,23 @@ var font_mono: SystemFont
 var root: Control
 var screens: Dictionary = {}
 var current := "main"
+
+const MAPS := [
+	{"id": "city", "name": "霓虹雨夜", "en": "NEON RAIN", "tag": "雨夜 · 霓虹 · 旧城", "color": Color(0.3, 0.9, 1.0),
+		"desc": "雨下了十一年。旧城第九街区的巡逻无人机今晚全部失控，你是唯一还在值班的清道夫。"},
+	{"id": "campus", "name": "雨夜校园", "en": "RAIN CAMPUS", "tag": "校园 · 操场 · 宿舍", "color": Color(0.45, 1.0, 0.7),
+		"desc": "晚自习的灯还亮着，操场却空了。失控的巡逻机掠过头顶，把整座校园变成了封锁区。"},
+	{"id": "hospital", "name": "隔离病院", "en": "QUARANTINE WARD", "tag": "医院 · 急诊 · 隔离区", "color": Color(1.0, 0.45, 0.45),
+		"desc": "急诊楼的灯忽明忽暗，广播循环播放着撤离通知。隔离区里，还有什么东西在走动。"},
+	{"id": "port", "name": "雾港码头", "en": "FOG HARBOR", "tag": "港口 · 集装箱 · 龙门吊", "color": Color(1.0, 0.65, 0.3),
+		"desc": "雾从海面压进集装箱迷宫，龙门吊在头顶缓慢移动。第九码头的货，今晚不该被打开。"},
+]
+
+var map_buttons: Dictionary = {}
+var map_desc_label: Label
+var map_selected_label: Label
+var loading: Control
+var loading_label: Label
 
 var quality_opt: OptionButton
 var sens_slider: HSlider
@@ -54,11 +72,14 @@ func _ready() -> void:
 	_build_root()
 	_build_boot()
 	_build_main()
+	_build_map_select()
+	_build_loading()
 	_build_pause()
 	_build_settings()
 	_build_result("death", "信号丢失", "S I G N A L   L O S T", Color(1.0, 0.4, 0.45), false)
 	_build_result("victory", "区域已净化", "S E C T O R   C L E A R", Color(0.4, 1.0, 0.7), true)
 	_build_upgrade()
+	root.move_child(loading, root.get_child_count() - 1)
 	show_main()
 
 func _build_root() -> void:
@@ -232,7 +253,7 @@ func _build_main() -> void:
 	vb.add_theme_constant_override("separation", 8)
 	left.add_child(vb)
 
-	var kicker := _label("TACTICAL SIMULATION // OLD CITY · SECTOR 09 // 2077", 10, Color(0.3, 0.85, 1.0, 0.8), false, font_mono)
+	var kicker := _label("TACTICAL SIMULATION // NIGHT SHIFT // 2077", 10, Color(0.3, 0.85, 1.0, 0.8), false, font_mono)
 	vb.add_child(kicker)
 	var title := _label("霓虹雨夜", 76, Color(0.96, 0.99, 1.0), true)
 	title.add_theme_color_override("font_outline_color", Color(0.02, 0.05, 0.08, 1.0))
@@ -251,9 +272,9 @@ func _build_main() -> void:
 	vb.add_child(tag)
 	vb.add_child(_spacer(26))
 
-	var start := _button("进入第九街区    DEPLOY", func() -> void:
+	var start := _button("选择作战区域    SELECT SECTOR", func() -> void:
 		Audio.ui_click()
-		start_game.emit()
+		show_map_select()
 	)
 	start.add_theme_color_override("font_color", Color(0.75, 1.0, 1.0))
 	vb.add_child(start)
@@ -310,6 +331,146 @@ func _build_main() -> void:
 	vb.add_child(main_record)
 
 # ------------------------------------------------------------------ 暂停
+
+func _build_map_select() -> void:
+	var c := Control.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(c)
+	c.visible = false
+	screens["map"] = c
+
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.004, 0.009, 0.016, 0.62)
+	c.add_child(bg)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.add_child(center)
+	var panel := _panel()
+	panel.custom_minimum_size = Vector2(1120, 0)
+	center.add_child(panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	panel.add_child(vb)
+
+	var kicker := _label("SECTOR SELECT // 2077", 10, Color(0.3, 0.85, 1.0, 0.8), false, font_mono)
+	vb.add_child(kicker)
+	var title := _label("选择作战区域", 34, Color(0.94, 0.99, 1.0), true)
+	vb.add_child(title)
+	var sub := _label("不同区域拥有独立的地形、光照与敌人刷新点；部署后可在暂停菜单重新部署。", 12, Color(0.55, 0.7, 0.8))
+	vb.add_child(sub)
+	vb.add_child(_spacer(8))
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 12)
+	vb.add_child(grid)
+	for m in MAPS:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(520, 104)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.text = "%s\n%s\n%s" % [m["name"], m["en"], m["tag"]]
+		b.add_theme_font_override("font", font_bold)
+		b.add_theme_font_size_override("font_size", 16)
+		b.add_theme_color_override("font_color", Color(0.8, 0.92, 1.0))
+		b.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+		b.add_theme_color_override("font_pressed_color", Color(0.55, 0.95, 1.0))
+		b.set_meta("map_id", m["id"])
+		b.pressed.connect(_on_map_card.bind(String(m["id"])))
+		grid.add_child(b)
+		map_buttons[String(m["id"])] = b
+
+	vb.add_child(_spacer(6))
+	map_desc_label = _label("", 12, Color(0.62, 0.76, 0.84))
+	map_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	map_desc_label.custom_minimum_size = Vector2(1050, 44)
+	vb.add_child(map_desc_label)
+	map_selected_label = _label("", 11, Color(0.35, 0.9, 1.0, 0.9), false, font_mono)
+	vb.add_child(map_selected_label)
+	vb.add_child(_spacer(8))
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	vb.add_child(row)
+	var deploy := _button("部署    DEPLOY", func() -> void:
+		Audio.ui_click()
+		start_game.emit()
+	, 320, 54)
+	deploy.add_theme_color_override("font_color", Color(0.75, 1.0, 1.0))
+	row.add_child(deploy)
+	row.add_child(_button("返回    BACK", func() -> void:
+		Audio.ui_click()
+		show_main()
+	, 240, 54))
+
+func _build_loading() -> void:
+	loading = Control.new()
+	loading.set_anchors_preset(Control.PRESET_FULL_RECT)
+	loading.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(loading)
+	loading.visible = false
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.004, 0.008, 0.014, 0.96)
+	loading.add_child(bg)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	loading.add_child(center)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	center.add_child(vb)
+	var t := _label("构 筑 作 战 区 域", 26, Color(0.9, 0.98, 1.0), true)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(t)
+	loading_label = _label("正在生成地形与灯光…", 12, Color(0.45, 0.75, 0.85))
+	loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(loading_label)
+
+func show_loading(text: String = "正在构筑作战区域…") -> void:
+	loading_label.text = text
+	loading.visible = true
+
+func hide_loading() -> void:
+	loading.visible = false
+
+func _on_map_card(id: String) -> void:
+	Audio.ui_click()
+	GameState.map_id = id
+	GameState.save_settings()
+	_update_map_selection()
+
+func _update_map_selection() -> void:
+	var cur := GameState.map_id
+	var found := false
+	for m in MAPS:
+		if String(m["id"]) == cur:
+			found = true
+		var id := String(m["id"])
+		var b: Button = map_buttons.get(id)
+		if b == null:
+			continue
+		var col: Color = m["color"]
+		if id == cur:
+			b.add_theme_stylebox_override("normal", _style(Color(0.035, 0.085, 0.1, 0.96), col, 2, 2))
+			b.add_theme_stylebox_override("hover", _style(Color(0.05, 0.12, 0.14, 1.0), col, 2, 2))
+		else:
+			b.add_theme_stylebox_override("normal", _style(Color(0.012, 0.024, 0.036, 0.9), Color(0.2, 0.5, 0.6, 0.35), 1, 2))
+			b.add_theme_stylebox_override("hover", _style(Color(0.03, 0.07, 0.09, 0.96), Color(col.r, col.g, col.b, 0.75), 1, 2))
+		if id == cur:
+			var mname := String(m["name"])
+			var men := String(m["en"])
+			map_desc_label.text = String(m["desc"])
+			map_selected_label.text = "已选择 // %s · %s" % [mname, men]
+	if not found:
+		GameState.map_id = "city"
+		_update_map_selection()
+
+func show_map_select() -> void:
+	show_only("map")
+	_update_map_selection()
 
 func _build_pause() -> void:
 	var c := CenterContainer.new()
@@ -598,6 +759,19 @@ func _input(event: InputEvent) -> void:
 			show_only(settings_back)
 			get_viewport().set_input_as_handled()
 			return
+		elif current == "map":
+			show_main()
+			get_viewport().set_input_as_handled()
+			return
+		elif current == "upgrade":
+			# 升级三选一界面允许 ESC 打开暂停，继续后仍回到三选一
+			pause_requested.emit()
+			get_viewport().set_input_as_handled()
+			return
+		elif current == "death" or current == "victory":
+			quit_to_menu.emit()
+			get_viewport().set_input_as_handled()
+			return
 	if not _upgrade_visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -620,6 +794,8 @@ func show_only(name: String) -> void:
 	if screens.has(name):
 		screens[name].visible = true
 	current = name
+	# 只有升级界面响应 1/2/3；切到暂停后必须关掉，否则热键会误吞卡牌
+	_upgrade_visible = (name == "upgrade")
 	if name == "main":
 		_update_record()
 
